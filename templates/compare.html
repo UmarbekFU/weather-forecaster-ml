@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>City Comparison — WeatherForecaster ML v1000</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+</head>
+<body>
+
+<nav class="navbar">
+    <h1>WeatherForecaster ML</h1>
+    <div class="navbar-links">
+        <a href="/">Dashboard</a>
+        <a href="/compare" class="active">Compare</a>
+        <a href="/docs" target="_blank">API</a>
+    </div>
+</nav>
+
+<div class="container">
+    <div style="margin-bottom:1.5rem">
+        <h2 style="font-size:1.6rem;font-weight:800;letter-spacing:-0.03em;background:var(--gradient-brand);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:0.3rem">Cross-City Comparison</h2>
+        <p style="color:var(--text-secondary);font-size:0.9rem">Analyze multiple cities on the Dashboard first, then compare model performance and climate patterns here.</p>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem">
+        <button class="btn btn-primary" onclick="loadComparison()">Refresh</button>
+        <span style="color:var(--text-tertiary);font-size:0.85rem" id="cityCount">Loading...</span>
+    </div>
+
+    <div id="noData" class="welcome" style="padding:3rem">
+        <div class="welcome-icon">
+            <svg viewBox="0 0 80 80" fill="none">
+                <circle cx="25" cy="40" r="12" fill="#d4a04a" opacity="0.6"/>
+                <circle cx="55" cy="40" r="12" fill="#c4634e" opacity="0.6"/>
+                <circle cx="40" cy="40" r="12" fill="#7da466" opacity="0.4"/>
+            </svg>
+        </div>
+        <h2>No Data Yet</h2>
+        <p>Go to the <a href="/" style="color:var(--accent-gold);text-decoration:none;font-weight:700">Dashboard</a> and analyze some cities first to compare them.</p>
+    </div>
+
+    <div id="compareResults" style="display:none">
+        <!-- Radar -->
+        <div class="chart-container visible">
+            <div class="chart-header">
+                <h3>Performance Radar (Best Model per City)</h3>
+                <button class="expand-btn" onclick="toggleFullscreen('radarChart')">&#x26F6;</button>
+            </div>
+            <div id="radarChart" style="height:450px"></div>
+        </div>
+
+        <!-- Temperature compare -->
+        <div class="chart-container visible">
+            <div class="chart-header">
+                <h3>Temperature Comparison (Last 90 Days)</h3>
+                <button class="expand-btn" onclick="toggleFullscreen('tempCompareChart')">&#x26F6;</button>
+            </div>
+            <div id="tempCompareChart" style="height:400px"></div>
+        </div>
+
+        <!-- Climate normals comparison -->
+        <div class="chart-container visible">
+            <div class="chart-header">
+                <h3>Climate Normals (Monthly Avg °C)</h3>
+                <button class="expand-btn" onclick="toggleFullscreen('climateCompareChart')">&#x26F6;</button>
+            </div>
+            <div id="climateCompareChart" style="height:400px"></div>
+        </div>
+
+        <!-- Precipitation compare -->
+        <div class="grid-2">
+            <div class="chart-container visible">
+                <h3>Total Precipitation (mm)</h3>
+                <div id="precipCompareChart" style="height:350px"></div>
+            </div>
+            <div class="chart-container visible">
+                <h3>Wind Speed Comparison</h3>
+                <div id="windCompareChart" style="height:350px"></div>
+            </div>
+        </div>
+
+        <!-- Leaderboard -->
+        <div class="chart-container visible">
+            <h3>Overall Leaderboard</h3>
+            <div id="leaderboard"></div>
+        </div>
+
+        <!-- Model comparison -->
+        <div class="grid-2">
+            <div class="chart-container visible">
+                <h3>MAE Comparison</h3>
+                <div id="maeChart" style="height:380px"></div>
+            </div>
+            <div class="chart-container visible">
+                <h3>Directional Accuracy</h3>
+                <div id="dirAccChart" style="height:380px"></div>
+            </div>
+        </div>
+
+        <!-- Full metrics table -->
+        <div class="chart-container visible">
+            <h3>All City × Model Metrics</h3>
+            <div style="overflow-x:auto">
+                <table class="metrics-table">
+                    <thead>
+                        <tr><th>City</th><th>Model</th><th>MAE</th><th>RMSE</th><th>R&sup2;</th><th>MAPE %</th><th>Dir. Acc.</th><th></th></tr>
+                    </thead>
+                    <tbody id="compareBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const cityColors = ['#d4a04a', '#7da466', '#c4634e', '#7a9bb5', '#9a7baa', '#c9b48a', '#cf7c3a', '#b84c4c'];
+const modelColors = {
+    'Ridge': '#7a9bb5', 'Random Forest': '#7da466', 'Gradient Boosting': '#d4a04a',
+    'KNN': '#9a7baa', 'SVR': '#c4634e', 'Ensemble': '#c9b48a',
+};
+const darkLayout = {
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { color: '#8c8070', family: 'Inter, sans-serif', size: 12 },
+    margin: { l: 50, r: 20, t: 10, b: 40 },
+    xaxis: { gridcolor: 'rgba(255,220,170,0.03)', linecolor: 'rgba(255,220,170,0.06)' },
+    yaxis: { gridcolor: 'rgba(255,220,170,0.03)', linecolor: 'rgba(255,220,170,0.06)' },
+    legend: { bgcolor: 'rgba(0,0,0,0)', font: { size: 11, family: 'Inter, sans-serif' }, orientation: 'h', y: 1.12 },
+    barmode: 'group',
+    hoverlabel: { bgcolor: '#1a1612', bordercolor: 'rgba(255,220,170,0.1)', font: { family: 'Inter, sans-serif' } },
+};
+const plotConfig = { responsive: true, displayModeBar: false };
+
+function hexToRgba(hex, a) {
+    const r = parseInt(hex.slice(1,3), 16), g = parseInt(hex.slice(3,5), 16), b = parseInt(hex.slice(5,7), 16);
+    return `rgba(${r},${g},${b},${a})`;
+}
+
+function toggleFullscreen(chartId) {
+    const el = document.getElementById(chartId).parentElement;
+    el.classList.toggle('chart-fullscreen');
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
+    if (el.classList.contains('chart-fullscreen')) {
+        document.addEventListener('keydown', function esc(e) {
+            if (e.key === 'Escape') { el.classList.remove('chart-fullscreen'); window.dispatchEvent(new Event('resize')); document.removeEventListener('keydown', esc); }
+        });
+    }
+}
+
+async function loadComparison() {
+    const { cities } = await (await fetch('/api/cities')).json();
+    if (!cities.length) {
+        document.getElementById('noData').style.display = 'block';
+        document.getElementById('compareResults').style.display = 'none';
+        document.getElementById('cityCount').textContent = 'No cities analyzed yet';
+        return;
+    }
+    document.getElementById('noData').style.display = 'none';
+    document.getElementById('compareResults').style.display = 'block';
+    document.getElementById('cityCount').textContent = `${cities.length} city/cities analyzed`;
+
+    const allData = {};
+    for (const c of cities) {
+        try { allData[c] = await (await fetch(`/api/chart-data/${encodeURIComponent(c)}`)).json(); }
+        catch (e) { console.error(`Failed to load ${c}:`, e); }
+    }
+    const loadedCities = Object.keys(allData);
+    if (!loadedCities.length) return;
+
+    renderRadar(loadedCities, allData);
+    renderTempCompare(loadedCities, allData);
+    renderClimateCompare(loadedCities, allData);
+    renderPrecipCompare(loadedCities, allData);
+    renderWindCompare(loadedCities, allData);
+    renderLeaderboard(loadedCities, allData);
+    renderMAE(loadedCities, allData);
+    renderDirAcc(loadedCities, allData);
+    renderTable(loadedCities, allData);
+}
+
+function renderRadar(cities, allData) {
+    const traces = cities.map((c, i) => {
+        const m = allData[c].metrics[allData[c].best_model];
+        return {
+            type: 'scatterpolar', fill: 'toself',
+            r: [
+                Math.max(0, 1 - (m.mae || 0) / 10),
+                Math.max(0, m.r2 || 0),
+                Math.max(0, 1 - (m.mape || 0) / 20),
+                ((m.directional_accuracy || 50) / 100),
+                Math.max(0, 1 - (m.train_time || 0) / 5),
+            ],
+            theta: ['Accuracy', 'Fit (R\u00B2)', 'Precision', 'Direction', 'Speed'],
+            fillcolor: hexToRgba(cityColors[i % cityColors.length], 0.12),
+            line: { color: cityColors[i % cityColors.length], width: 2 },
+            name: `${c} (${allData[c].best_model})`,
+        };
+    });
+    Plotly.newPlot('radarChart', traces, {
+        ...darkLayout,
+        polar: {
+            bgcolor: 'rgba(0,0,0,0)',
+            radialaxis: { visible: true, range: [0, 1], gridcolor: 'rgba(255,220,170,0.04)', linecolor: 'rgba(255,220,170,0.06)' },
+            angularaxis: { gridcolor: 'rgba(255,220,170,0.04)', linecolor: 'rgba(255,220,170,0.06)' },
+        },
+        legend: { ...darkLayout.legend, orientation: 'v', x: 1.05, y: 0.5 },
+    }, plotConfig);
+}
+
+function renderTempCompare(cities, allData) {
+    const traces = cities.map((c, i) => ({
+        x: allData[c].dates.slice(-90),
+        y: allData[c].temp_mean.slice(-90),
+        name: c,
+        line: { color: cityColors[i % cityColors.length], width: 1.5 },
+        type: 'scatter',
+    }));
+    Plotly.newPlot('tempCompareChart', traces, {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Mean Temp (°C)', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+function renderClimateCompare(cities, allData) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const traces = cities.map((c, i) => {
+        const cn = allData[c].climate_normals || {};
+        const avgs = [];
+        for (let m = 1; m <= 12; m++) {
+            const d = cn[m] || cn[String(m)];
+            avgs.push(d ? d.avg : null);
+        }
+        return {
+            x: months, y: avgs, name: c,
+            line: { color: cityColors[i % cityColors.length], width: 2 },
+            type: 'scatter', mode: 'lines+markers', marker: { size: 5 },
+        };
+    });
+    Plotly.newPlot('climateCompareChart', traces, {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: '°C', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+function renderPrecipCompare(cities, allData) {
+    Plotly.newPlot('precipCompareChart', [{
+        x: cities,
+        y: cities.map(c => allData[c].summary_stats ? allData[c].summary_stats.total_precipitation_mm : 0),
+        type: 'bar',
+        marker: { color: cities.map((_, i) => cityColors[i % cityColors.length]) },
+    }], {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Total mm', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+function renderWindCompare(cities, allData) {
+    Plotly.newPlot('windCompareChart', [
+        {
+            x: cities,
+            y: cities.map(c => allData[c].summary_stats ? allData[c].summary_stats.avg_wind_speed : 0),
+            name: 'Avg', type: 'bar',
+            marker: { color: 'rgba(125,164,102,0.6)' },
+        },
+        {
+            x: cities,
+            y: cities.map(c => allData[c].summary_stats ? allData[c].summary_stats.max_wind_speed : 0),
+            name: 'Max', type: 'bar',
+            marker: { color: 'rgba(196,99,78,0.6)' },
+        },
+    ], {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'km/h', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+function renderLeaderboard(cities, allData) {
+    const rows = [];
+    cities.forEach(c => {
+        const d = allData[c];
+        Object.entries(d.metrics).forEach(([name, m]) => rows.push({ city: c, model: name, r2: m.r2, mae: m.mae, mape: m.mape, dirAcc: m.directional_accuracy || 0, best: name === d.best_model }));
+    });
+    rows.sort((a, b) => b.r2 - a.r2);
+
+    const lb = document.getElementById('leaderboard');
+    lb.innerHTML = `<div class="leaderboard-row header"><div></div><div>City / Model</div><div>R\u00B2</div><div>MAE</div><div>MAPE</div><div></div></div>`;
+    rows.slice(0, 20).forEach((r, i) => {
+        const rc = i < 3 ? `rank-${i+1}` : '';
+        lb.innerHTML += `<div class="leaderboard-row">
+            <div>${rc ? `<span class="rank-badge ${rc}">${i+1}</span>` : `<span style="color:var(--text-tertiary);font-size:0.85rem;padding-left:8px">${i+1}</span>`}</div>
+            <div><strong>${r.city}</strong> <span style="color:var(--text-secondary)">${r.model}</span></div>
+            <div style="font-weight:700;color:${r.r2 > 0.5 ? 'var(--accent-sage)' : r.r2 > 0 ? 'var(--accent-gold)' : 'var(--accent-red)'}">${r.r2.toFixed(4)}</div>
+            <div>${r.mae.toFixed(4)}</div>
+            <div>${r.mape.toFixed(2)}%</div>
+            <div>${r.best ? '<span class="badge-best">BEST</span>' : ''}</div></div>`;
+    });
+}
+
+function renderMAE(cities, allData) {
+    const models = new Set();
+    Object.values(allData).forEach(d => Object.keys(d.metrics).forEach(m => models.add(m)));
+    Plotly.newPlot('maeChart', [...models].map(model => ({
+        x: cities, y: cities.map(c => (allData[c].metrics[model] && allData[c].metrics[model].mae) || 0),
+        type: 'bar', name: model, marker: { color: modelColors[model] || '#8b949e' },
+    })), darkLayout, plotConfig);
+}
+
+function renderDirAcc(cities, allData) {
+    const models = new Set();
+    Object.values(allData).forEach(d => Object.keys(d.metrics).forEach(m => models.add(m)));
+    Plotly.newPlot('dirAccChart', [...models].map(model => ({
+        x: cities, y: cities.map(c => (allData[c].metrics[model] && allData[c].metrics[model].directional_accuracy) || 0),
+        type: 'bar', name: model, marker: { color: modelColors[model] || '#8b949e' },
+    })), { ...darkLayout, yaxis: { ...darkLayout.yaxis, range: [0, 100] }, showlegend: false }, plotConfig);
+}
+
+function renderTable(cities, allData) {
+    const body = document.getElementById('compareBody');
+    body.innerHTML = '';
+    cities.forEach(c => {
+        const d = allData[c];
+        const sorted = Object.entries(d.metrics).sort((a, b) => (b[1].r2 || 0) - (a[1].r2 || 0));
+        sorted.forEach(([name, m]) => {
+            const isBest = name === d.best_model;
+            body.innerHTML += `<tr style="${isBest ? 'background:rgba(212,160,74,0.04)' : ''}">
+                <td style="font-weight:700">${c}</td><td>${name}</td><td>${m.mae.toFixed(4)}</td>
+                <td>${m.rmse.toFixed(4)}</td>
+                <td style="font-weight:700;color:${m.r2 > 0.5 ? 'var(--accent-sage)' : m.r2 > 0 ? 'var(--accent-gold)' : 'var(--accent-red)'}">${m.r2.toFixed(4)}</td>
+                <td>${m.mape.toFixed(2)}%</td>
+                <td>${(m.directional_accuracy || 0).toFixed(1)}%</td>
+                <td>${isBest ? '<span class="badge-best">BEST</span>' : ''}</td></tr>`;
+        });
+    });
+}
+
+loadComparison();
+</script>
+</body>
+</html>

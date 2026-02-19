@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WeatherForecaster ML v1000 — AI Weather Prediction</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+</head>
+<body>
+
+<nav class="navbar">
+    <h1>WeatherForecaster ML</h1>
+    <div class="navbar-links">
+        <a href="/" class="active">Dashboard</a>
+        <a href="/compare">Compare</a>
+        <a href="/docs" target="_blank">API</a>
+    </div>
+</nav>
+
+<div class="container">
+    <div class="layout">
+        <div class="main-content">
+            <!-- Search -->
+            <div class="search-bar">
+                <input type="text" id="cityInput" placeholder="Enter city name (e.g., Tokyo, London, New York)..." autocomplete="off">
+                <button class="btn btn-primary" id="analyzeBtn" onclick="analyzeCity()">Analyze Weather</button>
+                <div class="city-pills" id="popularPills">
+                    {% for city in popular_cities %}
+                    <span class="city-pill" onclick="quickCity('{{ city }}')">{{ city }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Welcome state -->
+            <div id="welcomeState" class="welcome">
+                <div class="welcome-icon">
+                    <svg viewBox="0 0 80 80" fill="none">
+                        <circle cx="35" cy="32" r="14" fill="#d4a04a" opacity="0.9"/>
+                        <circle cx="35" cy="32" r="20" fill="none" stroke="#d4a04a" stroke-width="1.5" opacity="0.25"/>
+                        <ellipse cx="50" cy="45" rx="22" ry="12" fill="#8c8070" opacity="0.5"/>
+                        <ellipse cx="42" cy="42" rx="16" ry="10" fill="#c9b48a" opacity="0.6"/>
+                        <ellipse cx="55" cy="44" rx="14" ry="9" fill="#8c8070" opacity="0.5"/>
+                    </svg>
+                </div>
+                <h2>AI Weather Intelligence</h2>
+                <p>Enter any city to analyze 3 years of weather data, train 6 ML models, and generate forecasts with confidence intervals.</p>
+            </div>
+
+            <!-- Skeleton loading -->
+            <div id="skeletonState" style="display:none">
+                <div style="height:100px;margin-bottom:1rem" class="skeleton-card"></div>
+                <div class="grid-metrics">
+                    <div class="skeleton-card"></div><div class="skeleton-card"></div>
+                    <div class="skeleton-card"></div><div class="skeleton-card"></div>
+                </div>
+                <div class="skeleton-chart" style="margin-bottom:1rem"></div>
+                <div class="skeleton-chart"></div>
+            </div>
+
+            <!-- Results -->
+            <div id="resultsState" style="display:none">
+                <!-- Weather hero -->
+                <div class="weather-hero" id="weatherHero"></div>
+
+                <!-- 7-day forecast strip -->
+                <div class="forecast-strip" id="forecastStrip"></div>
+
+                <!-- Metric cards -->
+                <div class="grid-metrics" id="metricsGrid"></div>
+
+                <!-- Tabs -->
+                <div class="tabs">
+                    <button class="tab-btn active" onclick="switchTab('temp')">Temperature</button>
+                    <button class="tab-btn" onclick="switchTab('precip')">Precipitation</button>
+                    <button class="tab-btn" onclick="switchTab('climate')">Climate & Wind</button>
+                    <button class="tab-btn" onclick="switchTab('predict')">Predictions</button>
+                    <button class="tab-btn" onclick="switchTab('models')">Model Analysis</button>
+                </div>
+
+                <!-- Tab: Temperature -->
+                <div class="tab-content active" id="tab-temp">
+                    <div class="chart-container visible">
+                        <div class="chart-header">
+                            <h3>Temperature History</h3>
+                            <button class="expand-btn" onclick="toggleFullscreen('tempChart')">&#x26F6;</button>
+                        </div>
+                        <div id="tempChart" style="height:400px"></div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="chart-container visible">
+                            <h3>Temperature Distribution</h3>
+                            <div id="tempDistChart" style="height:350px"></div>
+                        </div>
+                        <div class="chart-container visible">
+                            <h3>Temperature Heatmap (Year × Month)</h3>
+                            <div id="heatmapChart" style="height:350px"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab: Precipitation -->
+                <div class="tab-content" id="tab-precip">
+                    <div class="chart-container visible">
+                        <div class="chart-header">
+                            <h3>Precipitation & Snowfall</h3>
+                            <button class="expand-btn" onclick="toggleFullscreen('precipChart')">&#x26F6;</button>
+                        </div>
+                        <div id="precipChart" style="height:400px"></div>
+                    </div>
+                    <div class="chart-container visible">
+                        <h3>Precipitation Hours</h3>
+                        <div id="precipHoursChart" style="height:300px"></div>
+                    </div>
+                </div>
+
+                <!-- Tab: Climate & Wind -->
+                <div class="tab-content" id="tab-climate">
+                    <div class="grid-2">
+                        <div class="chart-container visible">
+                            <h3>Climate Normals (Monthly)</h3>
+                            <div id="climateNormalsChart" style="height:380px"></div>
+                        </div>
+                        <div class="chart-container visible">
+                            <h3>Wind Rose</h3>
+                            <div id="windRoseChart" style="height:380px"></div>
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="chart-container visible">
+                            <div class="chart-header">
+                                <h3>Wind Speed & Gusts</h3>
+                                <button class="expand-btn" onclick="toggleFullscreen('windChart')">&#x26F6;</button>
+                            </div>
+                            <div id="windChart" style="height:380px"></div>
+                        </div>
+                        <div class="chart-container visible">
+                            <h3>UV Index</h3>
+                            <div id="uvChart" style="height:380px"></div>
+                        </div>
+                    </div>
+                    <div class="chart-container visible">
+                        <h3>Temperature Anomalies (Last 365 Days)</h3>
+                        <div id="anomalyChart" style="height:350px"></div>
+                    </div>
+                </div>
+
+                <!-- Tab: Predictions -->
+                <div class="tab-content" id="tab-predict">
+                    <div class="chart-container visible">
+                        <div class="chart-header">
+                            <h3>ML Predictions vs Actual (Test Set)</h3>
+                            <button class="expand-btn" onclick="toggleFullscreen('predChart')">&#x26F6;</button>
+                        </div>
+                        <div id="predChart" style="height:450px"></div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="chart-container visible">
+                            <h3>Residual Distribution</h3>
+                            <div id="residualChart" style="height:350px"></div>
+                        </div>
+                        <div class="chart-container visible">
+                            <h3>Residuals Over Time</h3>
+                            <div id="residualTimeChart" style="height:350px"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab: Model Analysis -->
+                <div class="tab-content" id="tab-models">
+                    <div class="grid-2">
+                        <div class="chart-container visible">
+                            <h3>Feature Importance (Top 15)</h3>
+                            <div id="featureChart" style="height:420px"></div>
+                        </div>
+                        <div class="chart-container visible">
+                            <h3>Model Comparison</h3>
+                            <div id="modelBarChart" style="height:420px"></div>
+                        </div>
+                    </div>
+                    <div class="chart-container visible">
+                        <h3>All Model Metrics</h3>
+                        <div style="overflow-x:auto">
+                            <table class="metrics-table">
+                                <thead>
+                                    <tr><th>Model</th><th>MAE</th><th>RMSE</th><th>R&sup2;</th><th>MAPE %</th><th>Dir. Acc.</th><th>Train Time</th><th></th></tr>
+                                </thead>
+                                <tbody id="metricsBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="card">
+                <h3>Recent Analyses</h3>
+                <div id="recentList">
+                    <p style="color:var(--text-tertiary);font-size:0.8rem">No cities analyzed yet</p>
+                </div>
+            </div>
+            <div class="card" id="conditionCard" style="display:none">
+                <h3>Last 30 Days Weather</h3>
+                <div class="condition-strip" id="conditionStrip"></div>
+                <div style="margin-top:0.5rem;display:flex;gap:0.5rem;flex-wrap:wrap">
+                    <span style="display:flex;align-items:center;gap:3px;font-size:0.6rem;color:var(--text-tertiary)"><span class="condition-dot clear" style="width:8px;height:8px"></span>Clear</span>
+                    <span style="display:flex;align-items:center;gap:3px;font-size:0.6rem;color:var(--text-tertiary)"><span class="condition-dot rain" style="width:8px;height:8px"></span>Rain</span>
+                    <span style="display:flex;align-items:center;gap:3px;font-size:0.6rem;color:var(--text-tertiary)"><span class="condition-dot snow" style="width:8px;height:8px"></span>Snow</span>
+                    <span style="display:flex;align-items:center;gap:3px;font-size:0.6rem;color:var(--text-tertiary)"><span class="condition-dot storm" style="width:8px;height:8px"></span>Storm</span>
+                </div>
+            </div>
+            <div class="card" id="anomalyCard" style="display:none">
+                <h3>Recent Anomalies</h3>
+                <div class="anomaly-list" id="anomalyList"></div>
+            </div>
+            <div class="card" id="summaryCard" style="display:none">
+                <h3>Data Summary</h3>
+                <div id="summaryContent" style="font-size:0.78rem;color:var(--text-secondary)"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Loading overlay -->
+<div class="loading-overlay" id="loadingOverlay" style="display:none">
+    <div class="loading-orb"></div>
+    <div class="loading-steps">
+        <div class="loading-step" id="step-geo"><span class="step-dot"></span> Geocoding city...</div>
+        <div class="loading-step" id="step-fetch"><span class="step-dot"></span> Fetching 3 years of weather data...</div>
+        <div class="loading-step" id="step-features"><span class="step-dot"></span> Engineering 40+ features...</div>
+        <div class="loading-step" id="step-train"><span class="step-dot"></span> Training 6 ML models + ensemble...</div>
+        <div class="loading-step" id="step-predict"><span class="step-dot"></span> Generating forecast & analytics...</div>
+    </div>
+</div>
+
+<script>
+// ── Constants ───────────────────────────────────────────────
+const darkLayout = {
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { color: '#8c8070', family: 'Inter, sans-serif', size: 12 },
+    margin: { l: 50, r: 20, t: 10, b: 40 },
+    xaxis: { gridcolor: 'rgba(255,220,170,0.03)', linecolor: 'rgba(255,220,170,0.06)' },
+    yaxis: { gridcolor: 'rgba(255,220,170,0.03)', linecolor: 'rgba(255,220,170,0.06)' },
+    legend: { bgcolor: 'rgba(0,0,0,0)', font: { size: 11, family: 'Inter, sans-serif' }, orientation: 'h', y: 1.12 },
+    hoverlabel: { bgcolor: '#1a1612', bordercolor: 'rgba(255,220,170,0.1)', font: { family: 'Inter, sans-serif' } },
+};
+const plotConfig = { responsive: true, displayModeBar: false };
+const modelColors = {
+    'Ridge': '#7a9bb5', 'Random Forest': '#7da466', 'Gradient Boosting': '#d4a04a',
+    'KNN': '#9a7baa', 'SVR': '#c4634e', 'Ensemble': '#c9b48a',
+};
+const recentAnalyses = [];
+
+// ── Weather SVG Icons ───────────────────────────────────────
+const weatherIcons = {
+    clear: `<svg viewBox="0 0 72 72" fill="none"><circle cx="36" cy="36" r="15" fill="#d4a04a" opacity="0.9"/><circle cx="36" cy="36" r="22" fill="none" stroke="#d4a04a" stroke-width="1.5" opacity="0.25"/><g stroke="#d4a04a" stroke-width="2" stroke-linecap="round" opacity="0.4"><line x1="36" y1="5" x2="36" y2="11"/><line x1="36" y1="61" x2="36" y2="67"/><line x1="5" y1="36" x2="11" y2="36"/><line x1="61" y1="36" x2="67" y2="36"/><line x1="14" y1="14" x2="18.5" y2="18.5"/><line x1="53.5" y1="53.5" x2="58" y2="58"/><line x1="58" y1="14" x2="53.5" y2="18.5"/><line x1="18.5" y1="53.5" x2="14" y2="58"/></g></svg>`,
+    rain: `<svg viewBox="0 0 72 72" fill="none"><ellipse cx="36" cy="28" rx="20" ry="13" fill="#8c8070" opacity="0.6"/><ellipse cx="28" cy="26" rx="14" ry="11" fill="#c9b48a" opacity="0.5"/><ellipse cx="44" cy="27" rx="12" ry="10" fill="#8c8070" opacity="0.5"/><g stroke="#7a9bb5" stroke-width="2" stroke-linecap="round" opacity="0.7"><line x1="24" y1="44" x2="22" y2="52"/><line x1="32" y1="44" x2="30" y2="55"/><line x1="40" y1="44" x2="38" y2="52"/><line x1="48" y1="44" x2="46" y2="50"/></g></svg>`,
+    drizzle: `<svg viewBox="0 0 72 72" fill="none"><ellipse cx="36" cy="28" rx="20" ry="13" fill="#8c8070" opacity="0.4"/><ellipse cx="28" cy="26" rx="14" ry="11" fill="#c9b48a" opacity="0.4"/><g stroke="#7a9bb5" stroke-width="1.5" stroke-linecap="round" opacity="0.5"><line x1="28" y1="46" x2="27" y2="50"/><line x1="38" y1="44" x2="37" y2="48"/><line x1="44" y1="46" x2="43" y2="50"/></g></svg>`,
+    heavy_rain: `<svg viewBox="0 0 72 72" fill="none"><ellipse cx="36" cy="25" rx="22" ry="14" fill="#5a4f42" opacity="0.8"/><ellipse cx="26" cy="23" rx="16" ry="12" fill="#8c8070" opacity="0.6"/><ellipse cx="46" cy="24" rx="14" ry="11" fill="#5a4f42" opacity="0.7"/><g stroke="#5a7a8f" stroke-width="2.5" stroke-linecap="round" opacity="0.8"><line x1="20" y1="42" x2="16" y2="56"/><line x1="28" y1="42" x2="24" y2="58"/><line x1="36" y1="42" x2="32" y2="56"/><line x1="44" y1="42" x2="40" y2="54"/><line x1="52" y1="42" x2="48" y2="52"/></g></svg>`,
+    snow: `<svg viewBox="0 0 72 72" fill="none"><ellipse cx="36" cy="26" rx="20" ry="13" fill="#8c8070" opacity="0.4"/><ellipse cx="28" cy="24" rx="14" ry="11" fill="#d5cec0" opacity="0.6"/><g fill="#d5cec0" opacity="0.8"><circle cx="24" cy="46" r="3"/><circle cx="36" cy="50" r="3.5"/><circle cx="48" cy="46" r="2.5"/><circle cx="30" cy="56" r="2"/><circle cx="42" cy="58" r="2.5"/></g></svg>`,
+    storm: `<svg viewBox="0 0 72 72" fill="none"><ellipse cx="36" cy="22" rx="22" ry="14" fill="#3d3530" opacity="0.8"/><ellipse cx="26" cy="20" rx="16" ry="12" fill="#5a4f42" opacity="0.7"/><polygon points="38,32 28,50 36,50 32,66 50,42 42,42 46,32" fill="#d4a04a" opacity="0.9"/></svg>`,
+};
+
+function getWeatherIcon(condition) {
+    return weatherIcons[condition] || weatherIcons.clear;
+}
+
+function getConditionFromTemp(tempMax, tempMin, precip, snow) {
+    if (snow > 1) return 'snow';
+    if (precip > 10) return 'heavy_rain';
+    if (precip > 0.5) return 'rain';
+    if (precip > 0) return 'drizzle';
+    return 'clear';
+}
+
+// ── Utilities ───────────────────────────────────────────────
+function animateValue(el, end, suffix, decimals) {
+    suffix = suffix || '';
+    decimals = decimals != null ? decimals : 1;
+    const duration = 800;
+    const t0 = performance.now();
+    function frame(t) {
+        const p = Math.min((t - t0) / duration, 1);
+        const eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = (end * eased).toFixed(decimals) + suffix;
+        if (p < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+}
+
+function switchTab(id) {
+    const tabs = ['temp', 'precip', 'climate', 'predict', 'models'];
+    document.querySelectorAll('.tab-btn').forEach((b, i) => {
+        b.classList.toggle('active', tabs[i] === id);
+    });
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    document.getElementById('tab-' + id).classList.add('active');
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
+}
+
+function toggleFullscreen(chartId) {
+    const el = document.getElementById(chartId).parentElement;
+    el.classList.toggle('chart-fullscreen');
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
+    if (el.classList.contains('chart-fullscreen')) {
+        document.addEventListener('keydown', function esc(e) {
+            if (e.key === 'Escape') { el.classList.remove('chart-fullscreen'); window.dispatchEvent(new Event('resize')); document.removeEventListener('keydown', esc); }
+        });
+    }
+}
+
+function showLoading(show) {
+    document.getElementById('loadingOverlay').style.display = show ? 'flex' : 'none';
+    if (show) {
+        ['step-geo', 'step-fetch', 'step-features', 'step-train', 'step-predict'].forEach(s => {
+            document.getElementById(s).className = 'loading-step';
+        });
+    }
+}
+
+function advanceStep(stepId) {
+    const steps = ['step-geo', 'step-fetch', 'step-features', 'step-train', 'step-predict'];
+    const idx = steps.indexOf(stepId);
+    steps.forEach((s, i) => {
+        const el = document.getElementById(s);
+        if (i < idx) el.className = 'loading-step done';
+        else if (i === idx) el.className = 'loading-step active';
+        else el.className = 'loading-step';
+    });
+}
+
+function quickCity(city) {
+    document.getElementById('cityInput').value = city;
+    analyzeCity();
+}
+
+function addToRecent(city, temp, condition) {
+    const existing = recentAnalyses.findIndex(r => r.city.toLowerCase() === city.toLowerCase());
+    if (existing >= 0) recentAnalyses.splice(existing, 1);
+    recentAnalyses.unshift({ city, temp, condition });
+    if (recentAnalyses.length > 8) recentAnalyses.pop();
+    renderRecentList();
+}
+
+function renderRecentList() {
+    const el = document.getElementById('recentList');
+    if (!recentAnalyses.length) return;
+    el.innerHTML = recentAnalyses.map(r =>
+        `<div class="recent-item" onclick="quickCity('${r.city}')">
+            <div class="dot"></div>
+            <div class="name">${r.city}</div>
+            <div class="temp">${r.temp.toFixed(1)}°C</div>
+        </div>`
+    ).join('');
+}
+
+// ── Main analysis ───────────────────────────────────────────
+async function analyzeCity() {
+    const city = document.getElementById('cityInput').value.trim();
+    if (!city) return;
+
+    document.getElementById('welcomeState').style.display = 'none';
+    document.getElementById('resultsState').style.display = 'none';
+    document.getElementById('skeletonState').style.display = 'block';
+    showLoading(true);
+    document.getElementById('analyzeBtn').disabled = true;
+
+    try {
+        advanceStep('step-geo');
+        await new Promise(r => setTimeout(r, 300));
+
+        advanceStep('step-fetch');
+        const [forecastRes, cityInfoRes, trainRes] = await Promise.allSettled([
+            fetch(`/api/forecast-7day/${encodeURIComponent(city)}`).then(r => r.json()),
+            fetch(`/api/city-info/${encodeURIComponent(city)}`).then(r => r.json()),
+            (async () => {
+                advanceStep('step-features');
+                await new Promise(r => setTimeout(r, 200));
+                advanceStep('step-train');
+                const res = await fetch('/api/forecast', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ city }),
+                });
+                if (!res.ok) throw new Error((await res.json()).detail || 'Forecast failed');
+                return res.json();
+            })(),
+        ]);
+
+        advanceStep('step-predict');
+        await new Promise(r => setTimeout(r, 300));
+
+        const forecast7day = forecastRes.status === 'fulfilled' ? forecastRes.value : null;
+        const cityInfo = cityInfoRes.status === 'fulfilled' ? cityInfoRes.value : null;
+        const trainData = trainRes.status === 'fulfilled' ? trainRes.value : null;
+
+        if (!trainData) throw new Error('Training failed');
+
+        const chartData = await (await fetch(`/api/chart-data/${encodeURIComponent(city)}`)).json();
+
+        showLoading(false);
+        document.getElementById('skeletonState').style.display = 'none';
+        document.getElementById('resultsState').style.display = 'block';
+
+        renderWeatherHero(trainData, cityInfo, chartData);
+        renderForecast7Day(forecast7day);
+        renderMetricCards(trainData, chartData);
+        renderTempChart(chartData);
+        renderTempDist(chartData);
+        renderHeatmap(chartData);
+        renderPrecipChart(chartData);
+        renderPrecipHours(chartData);
+        renderClimateNormals(chartData);
+        renderWindRose(chartData);
+        renderWindChart(chartData);
+        renderUVChart(chartData);
+        renderAnomalyChart(chartData);
+        renderPredictions(chartData);
+        renderResidualDist(chartData);
+        renderResidualTime(chartData);
+        renderFeatureImportance(chartData);
+        renderModelBar(chartData);
+        renderMetricsTable(chartData);
+        renderConditionStrip(chartData);
+        renderAnomalyList(chartData);
+        renderSummary(chartData);
+
+        const lastCondition = (chartData.recent_conditions || []).slice(-1)[0] || 'clear';
+        addToRecent(trainData.city, trainData.latest_temp, lastCondition);
+        switchTab('temp');
+    } catch (err) {
+        showLoading(false);
+        document.getElementById('skeletonState').style.display = 'none';
+        document.getElementById('welcomeState').style.display = 'block';
+        alert('Error: ' + err.message);
+    } finally {
+        document.getElementById('analyzeBtn').disabled = false;
+    }
+}
+
+// ── Weather hero ────────────────────────────────────────────
+function renderWeatherHero(data, info, chartData) {
+    const h = document.getElementById('weatherHero');
+    const confColor = data.prediction_confidence > 80 ? 'var(--accent-sage)' :
+                      data.prediction_confidence > 50 ? 'var(--accent-gold)' : 'var(--accent-red)';
+    const confBg = data.prediction_confidence > 80 ? 'rgba(125,164,102,0.12)' :
+                   data.prediction_confidence > 50 ? 'rgba(212,160,74,0.12)' : 'rgba(184,76,76,0.12)';
+    const country = info ? info.country : '';
+    const elev = info ? `${info.elevation}m` : '';
+    const tz = info ? info.timezone : '';
+    const pop = info && info.population ? `${(info.population / 1e6).toFixed(1)}M` : '';
+    const change = data.predicted_change;
+    const changeIcon = change > 0 ? '&#9650;' : change < 0 ? '&#9660;' : '&#9654;';
+    const changeColor = change > 0 ? 'var(--accent-coral)' : change < 0 ? 'var(--accent-steel)' : 'var(--text-secondary)';
+
+    const lastCondition = (chartData.recent_conditions || []).slice(-1)[0] || 'clear';
+
+    h.innerHTML = `
+        <div class="hero-weather-icon">${getWeatherIcon(lastCondition)}</div>
+        <div class="hero-info">
+            <div class="hero-city">${data.city}</div>
+            <div class="hero-country">${country}</div>
+            <div class="hero-tags">
+                ${tz ? `<span class="hero-tag">${tz}</span>` : ''}
+                ${elev ? `<span class="hero-tag">Elev: ${elev}</span>` : ''}
+                ${pop ? `<span class="hero-tag">Pop: ${pop}</span>` : ''}
+                <span class="hero-tag">${data.best_model}</span>
+                <span class="hero-tag">6 Models Trained</span>
+            </div>
+        </div>
+        <div class="hero-temp-block">
+            <div class="hero-temp">${data.latest_temp.toFixed(1)}<span class="unit">°C</span></div>
+            <div class="hero-prediction" style="color:${changeColor}">${changeIcon} ${Math.abs(change).toFixed(1)}°C in 7 days → ${data.predicted_temp.toFixed(1)}°C</div>
+            <div class="hero-confidence" style="background:${confBg};color:${confColor}">${data.prediction_confidence.toFixed(0)}% confidence</div>
+        </div>`;
+}
+
+// ── 7-day forecast strip ────────────────────────────────────
+function renderForecast7Day(data) {
+    const strip = document.getElementById('forecastStrip');
+    if (!data || !data.dates) { strip.innerHTML = ''; return; }
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+    const allMax = data.temp_max.filter(v => v != null);
+    const allMin = data.temp_min.filter(v => v != null);
+    const globalMax = Math.max(...allMax), globalMin = Math.min(...allMin);
+    const range = globalMax - globalMin || 1;
+
+    strip.innerHTML = data.dates.map((d, i) => {
+        const dt = new Date(d);
+        const dayName = i === 0 ? 'Today' : days[dt.getDay()];
+        const hi = data.temp_max[i], lo = data.temp_min[i];
+        const rain = data.precipitation[i] || 0;
+        const snow = data.snowfall ? (data.snowfall[i] || 0) : 0;
+        const cond = getConditionFromTemp(hi, lo, rain, snow);
+        const barPct = hi != null && lo != null ? Math.round(((hi - lo) / range) * 100) : 50;
+        const barColor = hi > 30 ? 'var(--gradient-warm)' : hi > 15 ? 'var(--gradient-brand)' : 'var(--gradient-cold)';
+
+        return `<div class="forecast-day">
+            <div class="day-name">${dayName}</div>
+            <div class="weather-icon-sm">${getWeatherIcon(cond)}</div>
+            <div class="temp-high">${hi != null ? hi.toFixed(0) : '--'}°</div>
+            <div class="temp-low">${lo != null ? lo.toFixed(0) : '--'}°</div>
+            <div class="temp-bar"><div class="temp-bar-fill" style="width:${barPct}%;background:${barColor}"></div></div>
+            ${rain > 0.1 ? `<div class="precip-badge">${rain.toFixed(1)}mm</div>` : ''}
+        </div>`;
+    }).join('');
+}
+
+// ── Metric cards ────────────────────────────────────────────
+function renderMetricCards(trainData, chartData) {
+    const s = chartData.summary_stats || {};
+    const bestMetrics = chartData.metrics[chartData.best_model] || {};
+    const change = trainData.predicted_change;
+    const changeColor = change > 0 ? 'var(--accent-coral)' : change < 0 ? 'var(--accent-steel)' : 'var(--text-secondary)';
+
+    const cards = [
+        { label: 'Current Temp', value: trainData.latest_temp, suffix: '°C', glow: 'glow-warm', sub: 'Latest recorded' },
+        { label: 'Predicted', value: trainData.predicted_temp, suffix: '°C', glow: change > 0 ? 'glow-warm' : 'glow-cool', sub: `${change > 0 ? '+' : ''}${change.toFixed(1)}°C in 7 days`, color: changeColor },
+        { label: 'Best R²', value: bestMetrics.r2 || 0, suffix: '', glow: 'glow-teal', sub: chartData.best_model, decimals: 4 },
+        { label: 'MAE', value: bestMetrics.mae || 0, suffix: '°C', glow: '', sub: 'Mean absolute error', decimals: 2 },
+        { label: 'Avg Temp', value: s.avg_temp || 0, suffix: '°C', glow: '', sub: `±${(s.temp_std || 0).toFixed(1)}°C std` },
+        { label: 'Rain Days', value: s.rainy_days || 0, suffix: '', glow: 'glow-cool', sub: `${(s.total_precipitation_mm || 0).toFixed(0)}mm total`, decimals: 0 },
+        { label: 'Dir. Accuracy', value: bestMetrics.directional_accuracy || 0, suffix: '%', glow: 'glow-purple', sub: 'Trend prediction' },
+        { label: 'Data Points', value: s.data_points || 0, suffix: '', glow: '', sub: `${s.date_range_start || ''} → ${s.date_range_end || ''}`, decimals: 0 },
+    ];
+
+    const grid = document.getElementById('metricsGrid');
+    grid.innerHTML = cards.map(c => `
+        <div class="metric-card ${c.glow}">
+            <div class="label">${c.label}</div>
+            <div class="value" data-target="${c.value}" data-suffix="${c.suffix || ''}" data-decimals="${c.decimals != null ? c.decimals : 1}" ${c.color ? `style="color:${c.color}"` : ''}>—</div>
+            <div class="sub">${c.sub}</div>
+        </div>`).join('');
+
+    grid.querySelectorAll('.value[data-target]').forEach(el => {
+        const target = parseFloat(el.dataset.target);
+        if (!isNaN(target)) animateValue(el, target, el.dataset.suffix, parseInt(el.dataset.decimals));
+    });
+}
+
+// ── Temperature chart ───────────────────────────────────────
+function renderTempChart(data) {
+    const traces = [
+        { x: data.dates, y: data.temp_max, name: 'Max', line: { color: '#c4634e', width: 1.5 }, type: 'scatter' },
+        { x: data.dates, y: data.temp_mean, name: 'Mean', line: { color: '#d4a04a', width: 2 }, type: 'scatter' },
+        { x: data.dates, y: data.temp_min, name: 'Min', line: { color: '#7a9bb5', width: 1.5 }, type: 'scatter' },
+        {
+            x: [...data.dates, ...data.dates.slice().reverse()],
+            y: [...(data.temp_max || []), ...(data.temp_min || []).slice().reverse()],
+            fill: 'toself', fillcolor: 'rgba(212,160,74,0.04)', line: { color: 'transparent' },
+            showlegend: false, hoverinfo: 'skip', type: 'scatter',
+        },
+    ];
+    if (data.apparent_temp_max && data.apparent_temp_max.some(v => v != null)) {
+        traces.push({ x: data.dates, y: data.apparent_temp_max, name: 'Feels Like (Max)', line: { color: '#9a7baa', width: 1, dash: 'dot' }, type: 'scatter' });
+    }
+    Plotly.newPlot('tempChart', traces, {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Temperature (°C)', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+// ── Temperature distribution ────────────────────────────────
+function renderTempDist(data) {
+    const vals = (data.temp_mean || []).filter(v => v != null);
+    Plotly.newPlot('tempDistChart', [{
+        x: vals, type: 'histogram', nbinsx: 50,
+        marker: { color: 'rgba(212,160,74,0.45)', line: { color: '#d4a04a', width: 1 } },
+    }], {
+        ...darkLayout,
+        xaxis: { ...darkLayout.xaxis, title: { text: '°C', font: { size: 11 } } },
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Days', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+// ── Heatmap (Year × Month) ──────────────────────────────────
+function renderHeatmap(data) {
+    const hm = data.heatmap;
+    if (!hm || !hm.years || !hm.values || !hm.values.length) {
+        document.getElementById('heatmapChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:4rem">No heatmap data</p>';
+        return;
+    }
+    Plotly.newPlot('heatmapChart', [{
+        z: hm.values, x: hm.months, y: hm.years.map(String),
+        type: 'heatmap', colorscale: [
+            [0, '#7a9bb5'], [0.25, '#7da466'], [0.5, '#d4a04a'], [0.75, '#cf7c3a'], [1, '#c4634e']
+        ],
+        colorbar: { title: { text: '°C', font: { size: 10, color: '#8c8070' } }, tickfont: { size: 10, color: '#8c8070' }, len: 0.9, thickness: 12, outlinewidth: 0 },
+        hoverongaps: false,
+    }], {
+        ...darkLayout,
+        margin: { l: 50, r: 10, t: 10, b: 30 },
+    }, plotConfig);
+}
+
+// ── Precipitation chart ─────────────────────────────────────
+function renderPrecipChart(data) {
+    const traces = [
+        { x: data.dates, y: data.rain, name: 'Rain', type: 'bar', marker: { color: 'rgba(122,155,181,0.45)' } },
+    ];
+    if (data.snowfall && data.snowfall.some(v => v > 0)) {
+        traces.push({ x: data.dates, y: data.snowfall, name: 'Snow', type: 'bar', marker: { color: 'rgba(213,206,192,0.45)' } });
+    }
+    Plotly.newPlot('precipChart', traces, {
+        ...darkLayout, barmode: 'stack',
+        yaxis: { ...darkLayout.yaxis, title: { text: 'mm', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+// ── Precipitation hours ─────────────────────────────────────
+function renderPrecipHours(data) {
+    if (!data.precipitation_hours || !data.precipitation_hours.some(v => v > 0)) {
+        document.getElementById('precipHoursChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:3rem">No precipitation hours data</p>';
+        return;
+    }
+    Plotly.newPlot('precipHoursChart', [{
+        x: data.dates, y: data.precipitation_hours, type: 'scatter',
+        fill: 'tozeroy', fillcolor: 'rgba(122,155,181,0.08)',
+        line: { color: '#7a9bb5', width: 1.5 },
+        name: 'Precip Hours',
+    }], {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Hours', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+// ── Climate normals ─────────────────────────────────────────
+function renderClimateNormals(data) {
+    const cn = data.climate_normals;
+    if (!cn || !Object.keys(cn).length) {
+        document.getElementById('climateNormalsChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:4rem">No climate data</p>';
+        return;
+    }
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const avgs = [], mins = [], maxs = [], stds = [];
+    for (let m = 1; m <= 12; m++) {
+        const d = cn[m] || cn[String(m)];
+        avgs.push(d ? d.avg : null);
+        mins.push(d ? d.min : null);
+        maxs.push(d ? d.max : null);
+        stds.push(d ? d.std : null);
+    }
+
+    const traces = [
+        {
+            x: [...months, ...months.slice().reverse()],
+            y: [...maxs, ...mins.slice().reverse()],
+            fill: 'toself', fillcolor: 'rgba(212,160,74,0.06)',
+            line: { color: 'transparent' }, name: 'Range', showlegend: true, type: 'scatter',
+        },
+        { x: months, y: avgs, name: 'Average', line: { color: '#d4a04a', width: 2.5 }, type: 'scatter', mode: 'lines+markers', marker: { size: 5 } },
+        { x: months, y: maxs, name: 'Max', line: { color: '#c4634e', width: 1, dash: 'dot' }, type: 'scatter' },
+        { x: months, y: mins, name: 'Min', line: { color: '#7a9bb5', width: 1, dash: 'dot' }, type: 'scatter' },
+    ];
+
+    Plotly.newPlot('climateNormalsChart', traces, {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: '°C', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+// ── Wind rose ───────────────────────────────────────────────
+function renderWindRose(data) {
+    const wr = data.wind_rose;
+    if (!wr || !Object.keys(wr).length) {
+        document.getElementById('windRoseChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:4rem">No wind data</p>';
+        return;
+    }
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const speeds = ['light', 'moderate', 'strong', 'storm'];
+    const colors = { light: '#7da466', moderate: '#7a9bb5', strong: '#d4a04a', storm: '#c4634e' };
+
+    const traces = speeds.map(s => ({
+        type: 'barpolar',
+        r: dirs.map(d => (wr[d] && wr[d][s]) || 0),
+        theta: dirs,
+        name: s.charAt(0).toUpperCase() + s.slice(1),
+        marker: { color: colors[s], opacity: 0.8 },
+    }));
+
+    Plotly.newPlot('windRoseChart', traces, {
+        ...darkLayout,
+        barmode: 'stack',
+        polar: {
+            bgcolor: 'rgba(0,0,0,0)',
+            radialaxis: { visible: true, gridcolor: 'rgba(255,220,170,0.04)', linecolor: 'rgba(255,220,170,0.06)' },
+            angularaxis: { gridcolor: 'rgba(255,220,170,0.04)', linecolor: 'rgba(255,220,170,0.06)', direction: 'clockwise' },
+        },
+        legend: { ...darkLayout.legend, orientation: 'v', x: 1.05, y: 0.5, font: { size: 10 } },
+        margin: { l: 40, r: 80, t: 20, b: 30 },
+    }, plotConfig);
+}
+
+// ── Wind chart ──────────────────────────────────────────────
+function renderWindChart(data) {
+    const traces = [
+        { x: data.dates, y: data.wind_speed_max, name: 'Max Speed', line: { color: '#7da466', width: 1.5 }, type: 'scatter' },
+    ];
+    if (data.wind_gusts_max && data.wind_gusts_max.some(v => v != null)) {
+        traces.push({ x: data.dates, y: data.wind_gusts_max, name: 'Gusts', line: { color: '#c4634e', width: 1, dash: 'dot' }, type: 'scatter' });
+    }
+    Plotly.newPlot('windChart', traces, {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'km/h', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+// ── UV chart ────────────────────────────────────────────────
+function renderUVChart(data) {
+    if (!data.uv_index || !data.uv_index.some(v => v != null && v > 0)) {
+        document.getElementById('uvChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:4rem">No UV data available</p>';
+        return;
+    }
+    Plotly.newPlot('uvChart', [{
+        x: data.dates, y: data.uv_index, type: 'scatter',
+        fill: 'tozeroy', fillcolor: 'rgba(207,124,58,0.06)',
+        line: { color: '#cf7c3a', width: 1.5 },
+    }], {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'UV Index', font: { size: 11 } } },
+        shapes: [
+            { type: 'line', x0: data.dates[0], x1: data.dates[data.dates.length - 1], y0: 6, y1: 6, line: { color: '#d4a04a', width: 1, dash: 'dash' } },
+            { type: 'line', x0: data.dates[0], x1: data.dates[data.dates.length - 1], y0: 8, y1: 8, line: { color: '#c4634e', width: 1, dash: 'dash' } },
+        ],
+    }, plotConfig);
+}
+
+// ── Anomaly chart ───────────────────────────────────────────
+function renderAnomalyChart(data) {
+    const anomalies = data.anomalies || [];
+    if (!anomalies.length) {
+        document.getElementById('anomalyChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:4rem">No temperature anomalies detected</p>';
+        return;
+    }
+    const hot = anomalies.filter(a => a.type === 'hot');
+    const cold = anomalies.filter(a => a.type === 'cold');
+
+    const traces = [];
+    if (hot.length) traces.push({
+        x: hot.map(a => a.date), y: hot.map(a => a.diff), name: 'Hot Anomaly',
+        mode: 'markers', marker: { color: '#c4634e', size: 7, opacity: 0.7 }, type: 'scatter',
+    });
+    if (cold.length) traces.push({
+        x: cold.map(a => a.date), y: cold.map(a => a.diff), name: 'Cold Anomaly',
+        mode: 'markers', marker: { color: '#7a9bb5', size: 7, opacity: 0.7 }, type: 'scatter',
+    });
+
+    Plotly.newPlot('anomalyChart', traces, {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Deviation from Normal (°C)', font: { size: 11 } } },
+        shapes: [{ type: 'line', x0: anomalies[0].date, x1: anomalies[anomalies.length - 1].date, y0: 0, y1: 0, line: { color: 'rgba(255,220,170,0.08)', width: 1 } }],
+    }, plotConfig);
+}
+
+// ── Predictions chart ───────────────────────────────────────
+function renderPredictions(data) {
+    const traces = [
+        { x: data.prediction_dates, y: data.actual_temps, name: 'Actual', line: { color: '#ece5d8', width: 2 }, type: 'scatter' },
+    ];
+
+    Object.entries(data.model_predictions).forEach(([name, preds]) => {
+        traces.push({
+            x: data.prediction_dates, y: preds, name,
+            line: { color: modelColors[name] || '#8b949e', width: name === data.best_model ? 2 : 1.5, dash: name === data.best_model ? 'solid' : 'dot' },
+            type: 'scatter',
+        });
+    });
+
+    const pi = data.prediction_intervals;
+    if (pi && pi['1_sigma_upper']) {
+        traces.push({
+            x: [...data.prediction_dates, ...data.prediction_dates.slice().reverse()],
+            y: [...pi['1_sigma_upper'], ...pi['1_sigma_lower'].slice().reverse()],
+            fill: 'toself', fillcolor: 'rgba(212,160,74,0.08)',
+            line: { color: 'transparent' }, name: '±1σ', showlegend: true, type: 'scatter',
+        });
+        traces.push({
+            x: [...data.prediction_dates, ...data.prediction_dates.slice().reverse()],
+            y: [...pi['2_sigma_upper'], ...pi['2_sigma_lower'].slice().reverse()],
+            fill: 'toself', fillcolor: 'rgba(212,160,74,0.03)',
+            line: { color: 'transparent' }, name: '±2σ', showlegend: true, type: 'scatter',
+        });
+    }
+
+    Plotly.newPlot('predChart', traces, {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Temperature (°C)', font: { size: 11 } } },
+        legend: { ...darkLayout.legend, orientation: 'h', y: 1.15 },
+    }, plotConfig);
+}
+
+// ── Residual distribution ───────────────────────────────────
+function renderResidualDist(data) {
+    const res = data.residuals;
+    if (!res || !res.values || !res.values.length) {
+        document.getElementById('residualChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:4rem">No residual data</p>';
+        return;
+    }
+    Plotly.newPlot('residualChart', [{
+        x: res.values, type: 'histogram', nbinsx: 40,
+        marker: { color: 'rgba(154,123,170,0.45)', line: { color: '#9a7baa', width: 1 } },
+    }], {
+        ...darkLayout,
+        xaxis: { ...darkLayout.xaxis, title: { text: 'Residual (°C)', font: { size: 11 } } },
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Count', font: { size: 11 } } },
+        annotations: [{
+            x: 0.98, y: 0.95, xref: 'paper', yref: 'paper', showarrow: false,
+            text: `Mean: ${res.mean.toFixed(3)}<br>Std: ${res.std.toFixed(3)}<br>Skew: ${res.skew.toFixed(3)}<br>Kurt: ${res.kurtosis.toFixed(3)}`,
+            font: { size: 10, color: '#8c8070', family: 'Inter, monospace' },
+            align: 'right', bgcolor: 'rgba(26,22,18,0.85)', borderpad: 6, bordercolor: 'rgba(255,220,170,0.06)',
+        }],
+    }, plotConfig);
+}
+
+// ── Residuals over time ─────────────────────────────────────
+function renderResidualTime(data) {
+    const res = data.residuals;
+    if (!res || !res.values || !res.values.length) {
+        document.getElementById('residualTimeChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:4rem">No residual data</p>';
+        return;
+    }
+    Plotly.newPlot('residualTimeChart', [{
+        x: data.prediction_dates, y: res.values, type: 'scatter', mode: 'markers',
+        marker: {
+            color: res.values.map(v => v > 0 ? 'rgba(196,99,78,0.6)' : 'rgba(122,155,181,0.6)'),
+            size: 4,
+        },
+        name: 'Residuals',
+    }], {
+        ...darkLayout,
+        yaxis: { ...darkLayout.yaxis, title: { text: 'Error (°C)', font: { size: 11 } } },
+        shapes: [{ type: 'line', x0: data.prediction_dates[0], x1: data.prediction_dates[data.prediction_dates.length - 1], y0: 0, y1: 0, line: { color: 'rgba(255,220,170,0.08)', width: 1 } }],
+    }, plotConfig);
+}
+
+// ── Feature importance ──────────────────────────────────────
+function renderFeatureImportance(data) {
+    const fi = data.feature_importance || {};
+    const entries = Object.entries(fi).slice(0, 15).reverse();
+    if (!entries.length) {
+        document.getElementById('featureChart').innerHTML = '<p style="text-align:center;color:var(--text-tertiary);padding:4rem">No feature importance available</p>';
+        return;
+    }
+    Plotly.newPlot('featureChart', [{
+        y: entries.map(e => e[0]),
+        x: entries.map(e => e[1]),
+        type: 'bar', orientation: 'h',
+        marker: {
+            color: entries.map((_, i) => {
+                const pct = i / entries.length;
+                return `rgba(${Math.round(45 + pct * 210)}, ${Math.round(212 - pct * 80)}, ${Math.round(191 - pct * 40)}, 0.7)`;
+            }),
+        },
+    }], {
+        ...darkLayout,
+        margin: { ...darkLayout.margin, l: 150 },
+        xaxis: { ...darkLayout.xaxis, title: { text: 'Importance', font: { size: 11 } } },
+    }, plotConfig);
+}
+
+// ── Model comparison bar chart ──────────────────────────────
+function renderModelBar(data) {
+    const names = Object.keys(data.metrics);
+    const traces = [
+        { x: names, y: names.map(n => data.metrics[n].r2 || 0), name: 'R²', type: 'bar', marker: { color: '#7da466' } },
+        { x: names, y: names.map(n => data.metrics[n].mae || 0), name: 'MAE', type: 'bar', marker: { color: '#7a9bb5' } },
+        { x: names, y: names.map(n => data.metrics[n].rmse || 0), name: 'RMSE', type: 'bar', marker: { color: '#d4a04a' } },
+    ];
+    Plotly.newPlot('modelBarChart', traces, { ...darkLayout, barmode: 'group' }, plotConfig);
+}
+
+// ── Metrics table ───────────────────────────────────────────
+function renderMetricsTable(data) {
+    const body = document.getElementById('metricsBody');
+    body.innerHTML = '';
+    const sorted = Object.entries(data.metrics).sort((a, b) => (b[1].r2 || 0) - (a[1].r2 || 0));
+    sorted.forEach(([name, m]) => {
+        const isBest = name === data.best_model;
+        body.innerHTML += `<tr style="${isBest ? 'background:rgba(212,160,74,0.04)' : ''}">
+            <td style="font-weight:700">${name}</td>
+            <td>${m.mae.toFixed(4)}</td>
+            <td>${m.rmse.toFixed(4)}</td>
+            <td style="font-weight:700;color:${m.r2 > 0.5 ? 'var(--accent-sage)' : m.r2 > 0 ? 'var(--accent-gold)' : 'var(--accent-red)'}">${m.r2.toFixed(4)}</td>
+            <td>${m.mape.toFixed(2)}%</td>
+            <td>${(m.directional_accuracy || 0).toFixed(1)}%</td>
+            <td>${m.train_time.toFixed(3)}s</td>
+            <td>${isBest ? '<span class="badge-best">BEST</span>' : ''}</td></tr>`;
+    });
+}
+
+// ── Sidebar: condition strip ────────────────────────────────
+function renderConditionStrip(data) {
+    const conditions = data.recent_conditions || [];
+    if (!conditions.length) return;
+    document.getElementById('conditionCard').style.display = 'block';
+    document.getElementById('conditionStrip').innerHTML = conditions.map(c =>
+        `<div class="condition-dot ${c}" title="${c}"></div>`
+    ).join('');
+}
+
+// ── Sidebar: anomaly list ───────────────────────────────────
+function renderAnomalyList(data) {
+    const anomalies = data.anomalies || [];
+    if (!anomalies.length) return;
+    document.getElementById('anomalyCard').style.display = 'block';
+    const recent = anomalies.slice(-10).reverse();
+    document.getElementById('anomalyList').innerHTML = recent.map(a =>
+        `<div class="anomaly-item">
+            <div class="anomaly-dot ${a.type}"></div>
+            <div class="anomaly-date">${a.date.slice(5)}</div>
+            <div class="anomaly-diff" style="color:${a.type === 'hot' ? 'var(--accent-red)' : 'var(--accent-sky)'}">${a.diff > 0 ? '+' : ''}${a.diff}°C</div>
+            <div style="color:var(--text-tertiary);font-size:0.7rem">${a.temp}°C</div>
+        </div>`
+    ).join('');
+}
+
+// ── Sidebar: summary ────────────────────────────────────────
+function renderSummary(data) {
+    const s = data.summary_stats;
+    if (!s) return;
+    document.getElementById('summaryCard').style.display = 'block';
+    document.getElementById('summaryContent').innerHTML = `
+        <div style="display:flex;justify-content:space-between;padding:0.25rem 0;border-bottom:1px solid rgba(255,255,255,0.03)">
+            <span>Record High</span><span style="color:var(--accent-orange);font-weight:700">${s.temp_max_ever}°C</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;padding:0.25rem 0;border-bottom:1px solid rgba(255,255,255,0.03)">
+            <span>Record Low</span><span style="color:var(--accent-sky);font-weight:700">${s.temp_min_ever}°C</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;padding:0.25rem 0;border-bottom:1px solid rgba(255,255,255,0.03)">
+            <span>Snow Days</span><span style="font-weight:700">${s.snow_days}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;padding:0.25rem 0;border-bottom:1px solid rgba(255,255,255,0.03)">
+            <span>Avg Wind</span><span style="font-weight:700">${s.avg_wind_speed} km/h</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;padding:0.25rem 0">
+            <span>Max Wind</span><span style="color:var(--accent-red);font-weight:700">${s.max_wind_speed} km/h</span>
+        </div>`;
+}
+
+// ── Enter key binding ───────────────────────────────────────
+document.getElementById('cityInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') analyzeCity();
+});
+
+// ── Intersection observer for fade-in ───────────────────────
+const observer = new IntersectionObserver(entries => {
+    entries.forEach((e, i) => {
+        if (e.isIntersecting) {
+            setTimeout(() => e.target.classList.add('visible'), i * 80);
+            observer.unobserve(e.target);
+        }
+    });
+}, { threshold: 0.1 });
+
+function observeElements() {
+    document.querySelectorAll('.chart-container:not(.visible)').forEach(el => observer.observe(el));
+}
+new MutationObserver(observeElements).observe(document.body, { childList: true, subtree: true });
+</script>
+</body>
+</html>
